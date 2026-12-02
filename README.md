@@ -6,6 +6,8 @@
 > 全部数字来自一台 **Windows 10 22H2 · 16 GB 内存 · RTX 3050 Laptop 4 GB**：
 > 原生稳定 **5–12 fps**，开 FSR 3 帧生成后稳定 **8–24 fps**，加载大量新资源时**可能跌到 1 fps**。
 
+**不想自己编译？** 直接下 [v1.0.0 的 `victory.exe`](https://github.com/TPXGSQ/VICTORY_fork_LOW-VRAM/releases/tag/v1.0.0)（13.7 MB，SHA-256 `f0251b2d4ae0d7a6bcb071def214f8e838631ac5e3fb0da1aa5935afae69e81e`），它启动后第一行也会打印自己的哈希，可以对照。
+
 > 本仓库**不含任何游戏文件、资源或代码**。你需要自己合法持有的游戏副本。与游戏开发商、发行商无任何关系，也未获其认可。
 
 ---
@@ -84,7 +86,7 @@
 | 东西 | 放哪 |
 |---|---|
 | 你的游戏副本（`game_scarlett_master.exe` 之类） | 游戏目录 |
-| 本项目的 `victory.exe`（自己编译，或用 Release 里的产物） | 游戏目录 |
+| 本项目的 `victory.exe`（自己编译，或下 [Release](https://github.com/TPXGSQ/VICTORY_fork_LOW-VRAM/releases/latest) 里的产物） | 游戏目录 |
 | `bindings.ini`、`play-author.ps1`、`PLAY_*.cmd` | 游戏目录（把 `launchers\` 里的东西摊进去） |
 | **Streamline** 的 DLL（`sl.interposer.dll` 等） | 游戏目录 `nvidia-sdk\Streamline\bin\x64\`，或设 `VICTORY_STREAMLINE_DIR` |
 | **FidelityFX** 的 `amd_fidelityfx_loader_dx12.dll`、`amd_fidelityfx_framegeneration_dx12.dll` | 游戏目录 `fidelityfx\`（只有帧生成需要） |
@@ -215,7 +217,7 @@ GPL-3.0-or-later，与上游 VIctory 一致，见 [LICENSE](LICENSE)。本仓库
 
 ## English (short version)
 
-A 4 GB VRAM / 16 GB RAM laptop-tuned fork of [VIctory](https://github.com/Marvisak/VIctory). The scene renders at 640×360, 960×540 or 1280×720 and DLSS upscales it to 1920×1080, optionally with FSR 3 frame interpolation. No game files here — bring your own copy.
+A 4 GB VRAM / 16 GB RAM laptop-tuned fork of [VIctory](https://github.com/Marvisak/VIctory). The scene renders at 640×360, 960×540 or 1280×720 and DLSS upscales it to 1920×1080, optionally with FSR 3 frame interpolation. No game files here — bring your own copy. A prebuilt `victory.exe` is attached to the [v1.0.0 release](https://github.com/TPXGSQ/VICTORY_fork_LOW-VRAM/releases/tag/v1.0.0) (SHA-256 `f0251b2d…69e81e`).
 
 **Before the first run:** NVIDIA Control Panel → Manage 3D settings → Program Settings → `victory.exe` → **DLSS model preset = "Use the 3D application setting"**, and every DLSS Override option **off**. An override loads NVIDIA's own Streamline plugins; NGX then demands a 1920×1080 render for every mode, each evaluation fails with `0xBAD00005`, and the picture goes black.
 
