@@ -6,7 +6,7 @@
 > 全部数字来自一台 **Windows 10 22H2 · 16 GB 内存 · RTX 3050 Laptop 4 GB**：
 > 原生稳定 **5–12 fps**，开 FSR 3 帧生成后稳定 **8–24 fps**，加载大量新资源时**可能跌到 1 fps**。
 
-**不想自己编译？** 直接下 [v1.0.0 的 `victory.exe`](https://github.com/TPXGSQ/VICTORY_fork_LOW-VRAM/releases/tag/v1.0.0)（13.7 MB，SHA-256 `f0251b2d4ae0d7a6bcb071def214f8e838631ac5e3fb0da1aa5935afae69e81e`），它启动后第一行也会打印自己的哈希，可以对照。
+**不想自己编译？** 直接下 [v1.0.1 的 `victory.exe`](https://github.com/TPXGSQ/VICTORY_fork_LOW-VRAM/releases/tag/v1.0.1)（13.3 MB，SHA-256 `292e7f43da557d15ac189148ec2bad1bb5d1f625893458f5e35e9d1075b25f8a`），它启动后第一行也会打印自己的哈希，可以对照。同一 Release 里还有 `bindings.ini`（`LookSpeed = 1`）、`play-author.ps1` 和六个启动脚本。旧版 v1.0.0 仍在 [Releases](https://github.com/TPXGSQ/VICTORY_fork_LOW-VRAM/releases)。
 
 > 本仓库**不含任何游戏文件、资源或代码**。你需要自己合法持有的游戏副本。与游戏开发商、发行商无任何关系，也未获其认可。
 
@@ -241,7 +241,7 @@ GPL-3.0-or-later，与上游 VIctory 一致，见 [LICENSE](LICENSE)。本仓库
 
 ## English (short version)
 
-A 4 GB VRAM / 16 GB RAM laptop-tuned fork of [VIctory](https://github.com/Marvisak/VIctory). The scene renders at 640×360, 960×540 or 1280×720 and DLSS upscales it to 1920×1080, optionally with FSR 3 frame interpolation. No game files here — bring your own copy. A prebuilt `victory.exe` is attached to the [v1.0.0 release](https://github.com/TPXGSQ/VICTORY_fork_LOW-VRAM/releases/tag/v1.0.0) (SHA-256 `f0251b2d…69e81e`).
+A 4 GB VRAM / 16 GB RAM laptop-tuned fork of [VIctory](https://github.com/Marvisak/VIctory). The scene renders at 640×360, 960×540 or 1280×720 and DLSS upscales it to 1920×1080, optionally with FSR 3 frame interpolation. No game files here — bring your own copy. A prebuilt `victory.exe` is attached to the [v1.0.1 release](https://github.com/TPXGSQ/VICTORY_fork_LOW-VRAM/releases/tag/v1.0.1) (SHA-256 `292e7f43…5b25f8a`), together with `bindings.ini` (`LookSpeed = 1`), `play-author.ps1` and six launchers.
 
 **Before the first run:** NVIDIA Control Panel → Manage 3D settings → Program Settings → `victory.exe` → **DLSS model preset = "Use the 3D application setting"**, and every DLSS Override option **off**. An override loads NVIDIA's own Streamline plugins; NGX then demands a 1920×1080 render for every mode, each evaluation fails with `0xBAD00005`, and the picture goes black.
 
