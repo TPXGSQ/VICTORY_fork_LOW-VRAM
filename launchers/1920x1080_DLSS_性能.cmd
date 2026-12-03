@@ -31,10 +31,8 @@ if not errorlevel 1 (
 
 if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%~dp0VIctoryData\fork\cache"
 if not defined VICTORY_DATA_DIR  set "VICTORY_DATA_DIR=%~dp0VIctoryData\fork\data"
-if not exist "%~dp0VIctoryData\fork\logs"  mkdir "%~dp0VIctoryData\fork\logs" 2>nul
 if not exist "%VICTORY_CACHE_DIR%"          mkdir "%VICTORY_CACHE_DIR%"         2>nul
 if not exist "%VICTORY_DATA_DIR%"           mkdir "%VICTORY_DATA_DIR%"          2>nul
-set "LOGFILE=%~dp0VIctoryData\fork\logs\last-1920x1080-dlss-performance.txt"
 
 rem 0.5 = 960x540 inside a 1920x1080 output. In DLSS's own naming that ratio
 rem is the PERFORMANCE preset (quality = 2/3 = 1280x720, balanced = 0.58 =
@@ -66,13 +64,11 @@ echo  render  : 960x540 场景 -^> DLSS 性能 -^> 1920x1080 输出
 echo  frame   : AMD FSR 3 frame generation 2x
 echo  window  : bordered window, caption carries the frame meter
 echo  verify  : "resolution: output 1920x1080, scene 960x540"
-echo            log: "DLSS sizes: render [960x540] -^> output [1920x1080]"
 echo  texture : 192 MB / 250 ms per frame
-echo  log     : %LOGFILE%
 echo ==========================================================================
 echo  Frame generation is on: the caption's first number is the rendered rate,
 echo  the bracketed one what the display shows. FSR 3 needs DLSS upscaling;
-echo  if the log says "asked, not available", it stays off (the log says why).
+echo  if frame generation reports "asked, not available", it stays off .
 echo  Do NOT click or drag inside this window (QuickEdit suspends the game).
 echo ==========================================================================
 echo.
@@ -81,11 +77,8 @@ rem The title's own 30 fps is lifted (apps/victory/src/frame_rate.rs):
 rem play-author.ps1 asks for VICTORY_FRAME_INTERVAL_MS=0 (no cap), so the
 rem title is told "no limit" too and its 33.3 ms pacing is gone.
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0play-author.ps1" -Exe "%GAME_EXE%" -RenderScale 0.5 -Log "%LOGFILE%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0play-author.ps1" -Exe "%GAME_EXE%" -RenderScale 0.5
 
-echo.
-echo === Game exited. Last 30 log lines: ===
-powershell -NoProfile -Command "Get-Content -LiteralPath '%LOGFILE%' -Tail 30 -ErrorAction SilentlyContinue"
 echo.
 pause
 endlocal

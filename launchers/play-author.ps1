@@ -11,7 +11,6 @@
 # -SeriesX         use Series X profile instead of Series S (heavier on 4 GB VRAM)
 # -Safe            without thin lists / join parts / upload ahead (troubleshooting)
 # -RayTracing      enable the title's ray-traced indirect light (heavier on 4 GB VRAM)
-# -Log             write logs to a file instead of only the console
 # -LogLevel        tracing level (default 'warn' for max FPS; use 'info' when capturing diag logs)
 # -Build           release (default if built, fastest) or diag (full diagnostics)
 # -More            extra overrides: -More @{VICTORY_RENDER_SCALE='0.5'}
@@ -25,7 +24,6 @@ param(
     [switch]$SeriesX,
     [switch]$Safe,
     [switch]$RayTracing,
-    [string]$Log = '',
     [string]$LogLevel = 'warn',
     [ValidateSet('auto', 'diag', 'release')][string]$Build = 'auto',
     [hashtable]$More = @{}
@@ -578,5 +576,5 @@ if (-not $SeriesX) { $runArgs += @('--console', 'series-s') }
 
 Push-Location $PSScriptRoot   # victory.toml is looked for here (same dir as the script)
 try {
-    if ($Log) { & $victory @runArgs *> $Log } else { & $victory @runArgs }
+    & $victory @runArgs
 } finally { Pop-Location }

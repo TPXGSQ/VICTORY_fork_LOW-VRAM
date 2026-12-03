@@ -27,7 +27,7 @@
 
 ## ⚠️ 开始之前：必须把 DLSS 模型预设设为「使用 3D 应用程序设置」
 
-**不照做这一条，游戏一定会黑屏，且日志里满是 `0xBAD00005`。**
+**不照做这一条，游戏一定会黑屏，且控制台会满是 `0xBAD00005`。**
 
 **NVIDIA 控制面板**（或 NVIDIA App）→ **管理 3D 设置** → **程序设置** → 选中 `victory.exe`：
 
@@ -40,7 +40,7 @@
 
 **为什么**：一旦开启覆盖，NVIDIA App 会加载它自己的一套 Streamline 插件；NGX 随后对**每一个** DLSS 档位都回报“最优渲染尺寸 = 1920×1080”，而我们实际只渲染 640×360 / 960×540 / 1280×720，于是每次 `NGX evaluate feature` 都返回 `0xBAD00005`（`NVSDK_NGX_Result_FAIL_InvalidParameter`）。层会打印 `DLSS: the driver refused nearly every upscaling, which leaves the picture black`，然后关掉 DLSS —— 画面全黑，菜单正常。
 
-这不是本项目源码能绕过的（插件内部行为）。实测：同一份 `victory.exe`、同一套参数，**把覆盖关掉后 `0xbad00005` 立刻消失**，日志变成 `DLSS per frame: 1.00 upscalings by DLSS, 0.00 failed`。细节见 [docs/DLSS-MODEL-PRESET.md](docs/DLSS-MODEL-PRESET.md)。
+这不是本项目源码能绕过的（插件内部行为）。实测：同一份 `victory.exe`、同一套参数，**把覆盖关掉后 `0xbad00005` 立刻消失**，DLSS 恢复正常工作。细节见 [docs/DLSS-MODEL-PRESET.md](docs/DLSS-MODEL-PRESET.md)。
 
 ---
 
@@ -165,16 +165,10 @@ $env:VICTORY_HOST_WAVE = "32"
 
 标题栏：`Americas | VIctory 8 fps 127.8 ms/frame 6250 draws/frame`；开了帧生成会变成 `6 fps (frame gen 12 fps) 168.5 ms/frame` —— **第一个数是渲染帧率，括号里是显示器看到的**。
 
-日志（`VIctoryData\fork\logs\*.txt`）连看三行：
+当前启动器**不写日志文件**；确认信息以启动脚本横幅和游戏窗口标题栏为准。横幅会打印 `resolution: output 1920x1080, scene 640x360` 与 `frame gen: fsr3 2x`，标题栏的第一个数是渲染帧率，括号里是显示帧率。
 
-```
-DLSS sizes: render [640x360] -> output [1920x1080]
-DLSS per frame: 1.00 by DLSS, 0.00 failed per frame
-FSR 3 frame generation: our swap chain is FidelityFX's frame interpolation swap chain
-```
-
-- 出现 `asked, not available` → Streamline 没装好，层回退到标题自己的 FSR，帧生成随之停用；
-- 出现 `0xBAD00005` 或 `driver refused nearly every upscaling` → 就是本文开头那条没设对。
+- 若帧生成提示 `asked, not available` → Streamline 没装好，层回退到标题自己的 FSR，帧生成随之停用；
+- 若 DLSS 报 `0xBAD00005` 或 `driver refused nearly every upscaling` → 就是本文开头那条没设对。
 
 ---
 

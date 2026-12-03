@@ -51,5 +51,5 @@ BEFORE THE FIRST START
   See ../docs/DLSS-MODEL-PRESET.md for why; the short version is 0xBAD00005
   and a black picture.
 
-Logs land in VIctoryData\fork\logs. The first start translates shaders and is
-slow on purpose; see the repository README.
+These launchers do not write log files. The first start translates shaders and
+is slow on purpose; see the repository README.

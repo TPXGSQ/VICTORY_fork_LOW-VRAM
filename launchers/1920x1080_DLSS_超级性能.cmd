@@ -45,10 +45,8 @@ rem Cache, data and logs stay inside the game folder. Delete the folder to
 rem force a full shader translation (that costs a few minutes, once).
 if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%~dp0VIctoryData\fork\cache"
 if not defined VICTORY_DATA_DIR  set "VICTORY_DATA_DIR=%~dp0VIctoryData\fork\data"
-if not exist "%~dp0VIctoryData\fork\logs"  mkdir "%~dp0VIctoryData\fork\logs" 2>nul
 if not exist "%VICTORY_CACHE_DIR%"          mkdir "%VICTORY_CACHE_DIR%"         2>nul
 if not exist "%VICTORY_DATA_DIR%"           mkdir "%VICTORY_DATA_DIR%"          2>nul
-set "LOGFILE=%~dp0VIctoryData\fork\logs\last-1920x1080-dlss-ultra.txt"
 
 rem Scene: 1/3 = 640x360 inside 1920x1080, DLSS's ultra performance preset.
 rem NGX takes exactly one third (or 0.5..1.0); anything else is 0xBAD00005.
@@ -88,11 +86,8 @@ echo  frame   : FSR 3 frame generation 2x (VICTORY_FSR_FRAMEGEN=1, X=2)
 echo  window  : bordered window, caption carries the frame meter;
 echo            set VICTORY_BORDERLESS=1 for a 1:1 1920x1080 frame
 echo  verify  : launcher prints "resolution: output 1920x1080, scene 640x360"
-echo            and "frame gen: fsr3 2x (...)"; the log shows
-echo            "DLSS sizes: render [640x360] -> output [1920x1080]" and
-echo            "FSR 3 frame generation: our swap chain is FidelityFX's ..."
+echo            and "frame gen: fsr3 2x (...)"
 echo  texture : 192 MB / 250 ms per frame
-echo  log     : %LOGFILE%
 echo ==========================================================================
 echo  The caption's first number is the rendered rate, the bracketed one what
 echo  the display shows. Frame generation needs DLSS upscaling: if the log
@@ -106,11 +101,8 @@ rem The title's own 30 fps is lifted (apps/victory/src/frame_rate.rs):
 rem play-author.ps1 asks for VICTORY_FRAME_INTERVAL_MS=0 (no cap), so the
 rem title is told "no limit" too and its 33.3 ms pacing is gone.
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0play-author.ps1" -Exe "%GAME_EXE%" -RenderScale 0.3333 -Log "%LOGFILE%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0play-author.ps1" -Exe "%GAME_EXE%" -RenderScale 0.3333
 
-echo.
-echo === Game exited. Last 30 log lines: ===
-powershell -NoProfile -Command "Get-Content -LiteralPath '%LOGFILE%' -Tail 30 -ErrorAction SilentlyContinue"
 echo.
 pause
 endlocal

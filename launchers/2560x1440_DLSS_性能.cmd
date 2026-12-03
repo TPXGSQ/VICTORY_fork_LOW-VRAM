@@ -31,10 +31,8 @@ if not errorlevel 1 (
 
 if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%~dp0VIctoryData\fork\cache"
 if not defined VICTORY_DATA_DIR  set "VICTORY_DATA_DIR=%~dp0VIctoryData\fork\data"
-if not exist "%~dp0VIctoryData\fork\logs"  mkdir "%~dp0VIctoryData\fork\logs" 2>nul
 if not exist "%VICTORY_CACHE_DIR%"          mkdir "%VICTORY_CACHE_DIR%"         2>nul
 if not exist "%VICTORY_DATA_DIR%"           mkdir "%VICTORY_DATA_DIR%"          2>nul
-set "LOGFILE=%~dp0VIctoryData\fork\logs\last-2560x1440-dlss-performance.txt"
 
 rem 2560x1440 output through the Series X profile. Series S fixes its picture
 rem at 1920x1080; -Native1440p patches the Series X 3840x2160 output down to a
@@ -63,8 +61,6 @@ echo  render  : 1280x720 场景 -^> DLSS 性能 -^> 2560x1440 输出
 echo  frame   : AMD FSR 3 frame generation 2x
 echo  window  : bordered window, the 1440p picture stretched into it
 echo  verify  : "display 2560x1440 SDR, scene 1280x720"
-echo            log: "DLSS sizes: render [1280x720] -^> output [2560x1440]"
-echo  log     : %LOGFILE%
 echo ==========================================================================
 echo  MEASURED on an RTX 3050 Laptop 4 GB: 3.7 fps rendered (1%% low 2.2,
 echo  longest frame 445 ms). This one exists to show the console profile and the
@@ -79,11 +75,8 @@ rem The title's own 30 fps is lifted (apps/victory/src/frame_rate.rs):
 rem play-author.ps1 asks for VICTORY_FRAME_INTERVAL_MS=0 (no cap), so the
 rem title is told "no limit" too and its 33.3 ms pacing is gone.
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0play-author.ps1" -Exe "%GAME_EXE%" -RenderScale 0.5 -SeriesX -Native1440p -Log "%LOGFILE%" -LogLevel info
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0play-author.ps1" -Exe "%GAME_EXE%" -RenderScale 0.5 -SeriesX -Native1440p
 
-echo.
-echo === Game exited. Last 30 log lines: ===
-powershell -NoProfile -Command "Get-Content -LiteralPath '%LOGFILE%' -Tail 30 -ErrorAction SilentlyContinue"
 echo.
 pause
 endlocal
