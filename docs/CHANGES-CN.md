@@ -114,7 +114,7 @@ LookSpeed = 1
 
 三处都要先对上 BLAKE3 才写，任一处不符则全部不改，并让 `victory-gpu` 的帧钟继续用标题的 interval（`decline_coupled_interval`）。
 
-开关：`VICTORY_FRAME_INTERVAL_MS` / `_US`（0 = 无上限，16 = 60 fps）、`VICTORY_TITLE_FPS`（`off` = 不动标题）。实测菜单 30 → 192–196 fps，世界内不变（5.0 对 4.9），因为瓶颈是 GPU 不是节拍。
+开关：`VICTORY_FRAME_INTERVAL_MS` / `_US`（0 = 无上限，16 = 60 fps）、`VICTORY_TITLE_FPS`（`off` = 不动标题）。解除范围是**整个标题（菜单与世界均生效）**：实测菜单 30 → 192–196 fps；世界内也不再被 30 fps 节流，只是受 GPU 合成、采样和内存换页限制，实测约 5–12 fps（对照 5.0 对 4.9）。
 
 ## 10. 水面回读与高度图校验（2026-12-03）
 
