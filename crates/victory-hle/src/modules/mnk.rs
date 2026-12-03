@@ -525,10 +525,9 @@ pub(super) fn sample() -> Option<PadState> {
         .axes
         .each_ref()
         .map(|keys| u8::from(keys.iter().copied().any(held)) as f32);
-    // The look keys and the mouse add up: a key held down turns the camera at `look_speed`,
-    // the mouse keeps adding to it, and the sum stays inside the stick's range.
-    let look = |axis: usize| if axes[axis] > 0.0 { b.look_speed } else { 0.0 };
-    let (look_x, look_y) = (look(LOOK + 1) - look(LOOK), look(LOOK + 3) - look(LOOK + 2));
+    // `LookSpeed` scales only the arrow-key contribution. The mouse has already applied
+    // `Sensitivity`, inertia and its full-range curve in `Mouse::update_look`.
+    let [right_x, right_y] = right_stick(m.stick, &axes, b.look_speed);
     Some(PadState {
         buttons: b
             .buttons
@@ -539,9 +538,21 @@ pub(super) fn sample() -> Option<PadState> {
         right_trigger: axes[1],
         left_x: axes[3] - axes[2],
         left_y: axes[5] - axes[4],
-        right_x: (m.stick[0] + look_x).clamp(-1.0, 1.0),
-        right_y: (m.stick[1] + look_y).clamp(-1.0, 1.0),
+        right_x,
+        right_y,
     })
+}
+
+/// Combine the independent mouse and arrow-key right-stick contributions.
+/// `look_speed` is deliberately applied only to the key term, never to `mouse`.
+fn right_stick(mouse: [f32; 2], axes: &[f32; 10], look_speed: f32) -> [f32; 2] {
+    let look = |axis: usize| if axes[axis] > 0.0 { look_speed } else { 0.0 };
+    let look_x = look(LOOK + 1) - look(LOOK);
+    let look_y = look(LOOK + 3) - look(LOOK + 2);
+    [
+        (mouse[0] + look_x).clamp(-1.0, 1.0),
+        (mouse[1] + look_y).clamp(-1.0, 1.0),
+    ]
 }
 
 #[cfg(test)]
@@ -569,6 +580,22 @@ mod tests {
         assert!(parse("LookSpeed = 2").is_err(), "past a full stick");
         assert_eq!(parse("").unwrap().look_speed, LOOK_SPEED);
     }
+    #[test]
+    fn look_speed_changes_only_the_arrow_key_contribution() {
+        let mut axes = [0.0; 10];
+        let mouse = [0.37, -0.22];
+        for speed in [0.0, 0.5, 1.0] {
+            assert_eq!(right_stick(mouse, &axes, speed), mouse, "mouse must not be scaled");
+        }
+        axes[LOOK + 1] = 1.0;
+        axes[LOOK + 3] = 1.0;
+        assert_eq!(right_stick(mouse, &axes, 0.0), mouse, "0 disables only the keys");
+        assert_eq!(right_stick(mouse, &axes, 0.5), [0.87, 0.28]);
+        assert_eq!(right_stick(mouse, &axes, 1.0), [1.0, 0.78], "keys add at full stick");
+        let combined = right_stick([-0.8, 0.0], &axes, 1.0);
+        assert!((combined[0] - 0.2).abs() < 1e-6 && combined[1] == 1.0);
+    }
+
     #[test]
     fn continuous_motion_and_release() {
         let mut m = Mouse::default();

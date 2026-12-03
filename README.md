@@ -8,6 +8,14 @@
 
 **不想自己编译？** 直接下 [v1.0.1 的 `victory.exe`](https://github.com/TPXGSQ/VICTORY_fork_LOW-VRAM/releases/tag/v1.0.1)（13.3 MB，SHA-256 `292e7f43da557d15ac189148ec2bad1bb5d1f625893458f5e35e9d1075b25f8a`），它启动后第一行也会打印自己的哈希，可以对照。同一 Release 里还有 `bindings.ini`（`LookSpeed = 1`）、`play-author.ps1` 和六个启动脚本。旧版 v1.0.0 仍在 [Releases](https://github.com/TPXGSQ/VICTORY_fork_LOW-VRAM/releases)。
 
+## v1.0.1 更新说明（2026-12-03）
+
+- **视角**：方向键推动右摇杆的默认力度改为 `LookSpeed = 1`（推满）。**只影响方向键**；鼠标仍由 `Sensitivity = 0.135` 控制，保留原有平滑、惯性和满量程，不会被推满或缩放。两者同时输入时相加，并限制在摇杆范围内。
+- **水面回读**：补上海洋高度图所需的 XOR 布局寻址、render-target 写入登记，以及按数据特征拒收全零、常量、非有限值和异常大值的保护，避免坏高度图把船弹飞。内陆纹理与 render-target 回读可分别开关。
+- **诊断**：加入默认关闭的 `readwatch` 页保护读取诊断；日常运行保持 `VICTORY_READ_WATCH=0`，否则会明显拖慢世界帧率。
+- **性能与档位**：加入标题 30 fps 上限解除、显存堆预算调整，以及 1080p / 1440p DLSS 启动档位。
+- **仍未解决**：远处 NPC 船可能在开局被抛向空中、靠近后原地抖动；玩家自己的船与游泳已验收正常。详见 [完整改动与未采纳方向](docs/CHANGES-CN.md)。
+
 > 本仓库**不含任何游戏文件、资源或代码**。你需要自己合法持有的游戏副本。与游戏开发商、发行商无任何关系，也未获其认可。
 
 ---
@@ -171,7 +179,7 @@ FSR 3 frame generation: our swap chain is FidelityFX's frame interpolation swap 
 
 | 手柄 | 键盘 | 动作 |
 |---|---|---|
-| 右摇杆 | **鼠标移动** + **方向键** | 转视角（两者叠加，`LookSpeed` 调力度） |
+| 右摇杆 | **鼠标移动** + **方向键** | 转视角（两者叠加；鼠标用 `Sensitivity`，方向键才用 `LookSpeed`） |
 | LS（按左摇杆） | `Shift` | 冲刺 / 蹲伏 |
 | A | `Space` / `Enter` | 跳跃 / 确认 |
 | X | `E` | 动作 / 上下车 |
@@ -184,7 +192,7 @@ FSR 3 frame generation: our swap chain is FidelityFX's frame interpolation swap 
 
 小键盘的两种用法正好并存：**NumLock 关**时 8/2/4/6 发出的就是方向键，所以同一组键也能转视角；**NumLock 开**时它们才是独立数字键 0x68/0x62/0x64/0x66，对应十字键。
 
-`LookSpeed = 1`（0 关闭、1 等于推满摇杆；默认推满）。想放慢转视角就往下调，例如 0.6 或 0.45。
+`LookSpeed = 1`（**只控制方向键**：0 关闭方向键推杆，1 等于推满右摇杆）。想放慢**方向键**转视角就往下调，例如 0.6 或 0.45；这不会改变鼠标力度。鼠标仍由 `Sensitivity = 0.135` 控制，保留原有平滑、惯性和满量程。未按方向键时，`LookSpeed` 取任何值都不影响鼠标。
 
 ---
 

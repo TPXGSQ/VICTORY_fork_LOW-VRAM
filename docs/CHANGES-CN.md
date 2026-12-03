@@ -57,8 +57,9 @@ $settings.VICTORY_TEXTURE_STAGE_MS = '250'
 | 改动 | 说明 |
 |---|---|
 | `AXES` 6 → 10 | 加 `LookLeft / LookRight / LookDown / LookUp` |
-| `LOOK_SPEED` | 新常量 0.6；`bindings.ini` 的 `LookSpeed` 可覆盖（0 关、1 等于推满摇杆） |
+| `LOOK_SPEED` | 新常量 0.6；`bindings.ini` 的 `LookSpeed` 可覆盖（0 关、1 等于推满摇杆），当前随仓配置为 **1** |
 | `right_x / right_y` | 由 `m.stick[0..1]` 改为 `(鼠标 + 键推).clamp(-1, 1)`，**两者叠加**：按住方向键的同时鼠标照常转 |
+| 鼠标与键推分离 | `LookSpeed` **只乘方向键产生的偏移**；鼠标先独立经过 `Sensitivity`、速度平滑、惯性和满量程曲线，不乘 `LookSpeed`。回归测试覆盖 0 / 0.5 / 1 三种键推力度，验证鼠标分量始终不变 |
 | `prompt_keys()` / `bound_controls()` | 轴表扩到 10，让 HUD 提示能显示方向键键帽 |
 | 单元测试 | 右摇杆不再断言为 `None`（现在是「未绑键的鼠标」），新增 `look_keys_parse_and_add_up_with_the_mouse` |
 
@@ -114,6 +115,21 @@ LookSpeed = 1
 三处都要先对上 BLAKE3 才写，任一处不符则全部不改，并让 `victory-gpu` 的帧钟继续用标题的 interval（`decline_coupled_interval`）。
 
 开关：`VICTORY_FRAME_INTERVAL_MS` / `_US`（0 = 无上限，16 = 60 fps）、`VICTORY_TITLE_FPS`（`off` = 不动标题）。实测菜单 30 → 192–196 fps，世界内不变（5.0 对 4.9），因为瓶颈是 GPU 不是节拍。
+
+## 10. 水面回读与高度图校验（2026-12-03）
+
+| 文件 | 改动 |
+|---|---|
+| `crates/victory-formats/src/xor_patterns.rs` | 新增 addrlib `ADDR_SW_PATINFO` 布局表，支持 Series S / X 的 `SW_64KB_R_X` 与 R8 元素 |
+| `crates/victory-formats/src/texture.rs` | 按主机的 pipe / packer 和元素大小计算 XOR 寻址；保留两台真机 FNV 黄金校验 |
+| `crates/victory-gpu/src/resource.rs` | 对匹配块对齐的单 mip `SW_64KB_R_X` 纹理启用布局配置，不再只认某一种格式 |
+| `crates/victory-gpu/src/draw.rs` | render-target 绑定处登记纹理写入；由 `VICTORY_TEXTURE_BACK_TARGETS` 显式控制 |
+| `crates/victory-gpu/src/texback.rs` | 默认海洋种类与可选内陆种类分开；`wanted()` 必须先查种类列表；`land()` 拒收非有限值、绝对值超过 1000 或全场同一常量的数据 |
+| `crates/victory-gpu/src/readwatch.rs` | 移植页保护读取诊断，记录读取模块、偏移、纹理种类和摘要；默认关闭 |
+
+实测背景：错误高度图曾把 `1e6` 常量写进水面，导致玩家船或 NPC 船被弹飞。当前验收基线为 `VICTORY_TEXTURE_BACK=1`、`VICTORY_TEXTURE_BACK_INLAND=1`、`VICTORY_TEXTURE_BACK_TARGETS=0`、`VICTORY_READ_WATCH=0`：玩家船、游泳、菜单和世界帧率正常。
+
+**边界与未决**：内陆 `256x256 R8_UNORM` 在现有兼容层中曾出现 88/88 次全零回读；`readwatch` 页保护诊断会显著拖慢世界帧率，不能常开。远处 NPC 船开局弹天的问题仍未解决，而且开局即发生，不能归因于约四分钟后才创建的内陆纹理。下一轮应检查远距离 LOD / 简化物理、`port` 回退拷贝和水面查询接口，而不是继续扩大海面回读种类。
 
 ## 没做成 / 别再试的方向
 
