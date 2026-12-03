@@ -85,6 +85,67 @@ impl Swizzle {
     }
 }
 
+/// GFX10.3 pipe and packer rows used by the two Series consoles: Series S
+/// has 8 pipes and 4 packers, Series X 32 and 8. Ported from foxhound v0.8.3
+/// (`render_xor_water_matches_both_consoles_with_padded_rows`, golden digests
+/// from XCL 85e3826's independent GFX10 tiler).
+///
+/// The patterns themselves come whole from Darner ([`crate::xor_patterns`],
+/// GPL-3.0-or-later), which has addrlib's rows for every element size rather
+/// than the one row the ocean's 4-byte height map needed: inland water is an
+/// R8 render target, and the same `SW_64KB_R_X` addressing has to be applied
+/// to 1-byte elements for its read-back to land
+/// ([`Layout::configure_render_xor`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderPipeConfig {
+    Pipes8Packers4,
+    Pipes32Packers8,
+}
+
+impl RenderPipeConfig {
+    /// The row of [`crate::xor_patterns::XOR_PATTERNS`] for an XOR mode, as
+    /// addrlib's `GetSwizzlePatternInfo` picks it: thick 3D layouts have
+    /// their own standard and display patterns; 3D `Z_X` and `R_X` use the
+    /// 2D ones.
+    fn family(self, swizzle: Swizzle, thick: bool) -> Option<usize> {
+        Some(match (swizzle.0, thick) {
+            (21, false) => 0,
+            (22, false) => 1,
+            (17, false) => 2,
+            (18, false) => 3,
+            (24, _) => 4,
+            (25, false) => 5,
+            (26, false) => 6,
+            (27, _) => 7,
+            (21, true) => 8,
+            (17, true) => 9,
+            (25, true) => 10,
+            (26, true) => 11,
+            _ => return None,
+        })
+    }
+
+    /// `ComputeOffsetFromSwizzlePattern`: each address bit is the parity of
+    /// the coordinate bits its pattern entry names.
+    fn xor_offset(pattern: &[[u16; 3]; 16], bits: u32, x: u32, y: u32, z: u32) -> u64 {
+        let mut sum = 0u64;
+        for (i, &[px, py, pz]) in pattern[..bits as usize].iter().enumerate() {
+            let parity = (x & u32::from(px)) ^ (y & u32::from(py)) ^ (z & u32::from(pz));
+            sum |= u64::from(parity.count_ones() & 1) << i;
+        }
+        sum
+    }
+}
+
+/// The console a pipe configuration belongs to, as
+/// [`crate::xor_patterns::XOR_PATTERNS`] indexes them.
+fn console_of(config: RenderPipeConfig) -> usize {
+    match config {
+        RenderPipeConfig::Pipes8Packers4 => 0,
+        RenderPipeConfig::Pipes32Packers8 => 1,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dimension {
     Tex1d,
@@ -179,6 +240,10 @@ pub struct Layout {
     /// Byte offsets inside a block for each coordinate, per axis.
     /// Empty for linear and unsupported modes.
     pattern: &'static SwizzlePattern,
+    /// Set by [`Layout::configure_render_xor`] for the XOR layouts whose
+    /// pipes and packers are known: the console's configuration, the
+    /// pattern family, and the log2 of the element size.
+    render_xor: Option<(RenderPipeConfig, usize, u32)>,
 }
 
 type SwizzlePattern = [Vec<u32>; 3];
@@ -341,6 +406,7 @@ impl Layout {
             first_tail_mip: d.mips,
             mips,
             pattern: &EMPTY_PATTERN,
+            render_xor: None,
         }
     }
 
@@ -523,18 +589,66 @@ impl Layout {
             first_tail_mip,
             mips,
             pattern,
+            render_xor: None,
         }
     }
 
+    /// Enables addressing for a single-mip 2D plane in a 64 KiB
+    /// (`SW_64KB_R_X`) block layout whose pipes and packers the standard
+    /// table does not know -- the ocean's 256x256 R32_FLOAT height map and
+    /// the inland water's 256x256 R8_UNORM surface, both of which the
+    /// title's CPU code reads. The caller supplies the console's pipe
+    /// configuration ([`RenderPipeConfig`]), whose pattern rows are chosen
+    /// here by the layout's element size.
+    pub fn configure_render_xor(&mut self, config: RenderPipeConfig) {
+        let d = &self.desc;
+        if d.dimension != Dimension::Tex2d
+            || d.swizzle != Swizzle::SW_64KB_R_X
+            || d.mips != 1
+            || d.depth != 1
+            || d.samples != 1
+            || d.block != 1
+            || self.thick
+            || self.alignment != 64 << 10
+        {
+            return;
+        }
+        let Some(family) = config.family(d.swizzle, self.thick) else { return };
+        let log2 = d.element_bytes.trailing_zeros();
+        // 1, 2, 4, 8 and 16 bytes: the pattern rows addrlib has.
+        if log2 > 4 {
+            return;
+        }
+        self.render_xor = Some((config, family, log2));
+    }
+
     /// Whether [`Layout::offset`] and the copies work for this layout:
-    /// linear and the modes without pipe or bank XOR, single-sampled.
+    /// linear, the modes without pipe or bank XOR (single-sampled), and the
+    /// one XOR layout [`Layout::configure_render_xor`] takes.
     ///
-    /// shortcut: no addressing for the XOR modes (`_X`, `_T`) and MSAA;
-    /// they need the GPU's pipe and bank configuration (Series X and S
-    /// differ). Titles use them for render targets and depth, which the
-    /// host renders; add them when a title copies into or out of one.
+    /// shortcut: no addressing for the other XOR modes (`_X`, `_T`) and
+    /// MSAA; they need the GPU's pipe and bank configuration (Series X and
+    /// S differ). Titles use them for render targets and depth, which the
+    /// host renders; add them when a title copies into or out of one, as
+    /// the title's CPU code reads a water height map.
     pub fn addressable(&self) -> bool {
-        self.desc.swizzle == Swizzle::LINEAR || !self.pattern[0].is_empty()
+        self.desc.swizzle == Swizzle::LINEAR || !self.pattern[0].is_empty() || self.render_xor.is_some()
+    }
+
+    /// `ComputeSurfaceAddrFromCoordMacroTiled` for an XOR mode: the block's
+    /// place, then the pattern applied to the whole coordinates, whose bits
+    /// above the block still pick the pipe.
+    fn xor_address(&self, config: RenderPipeConfig, family: usize, log2: u32, m: &Mip, x: u32, y: u32, z: u32) -> u64 {
+        let console = console_of(config);
+        let pattern = &crate::xor_patterns::XOR_PATTERNS[console][family][log2 as usize];
+        let [bw, bh, _] = self.block;
+        let bits = self.alignment.trailing_zeros();
+        let (slice, z) = self.split(z);
+        let blocks = u64::from(y / bh) * u64::from(m.pitch / bw) + u64::from(x / bw);
+        u64::from(slice) * self.slice_size
+            + m.offset
+            + (blocks << bits)
+            + RenderPipeConfig::xor_offset(pattern, bits, x, y, z)
     }
 
     /// The slice and the depth inside it for `z` (an array slice or a 3D
@@ -565,6 +679,9 @@ impl Layout {
             });
         }
         let (slice, z) = self.split(z);
+        if let Some((config, family, log2)) = self.render_xor {
+            return Ok(self.xor_address(config, family, log2, m, x, y, z));
+        }
         let base = u64::from(slice) * self.slice_size + m.offset;
         if self.desc.swizzle == Swizzle::LINEAR {
             let row = u64::from(y) * u64::from(m.pitch) + u64::from(x);
@@ -706,6 +823,37 @@ impl Layout {
         let tiled_need = if DETILE { self.bytes_from(mip) } else { self.size };
         if tiled_len < tiled_need as usize || linear_len < need || row_pitch < bytes {
             return Err(Error::TooSmall);
+        }
+        // An XOR layout whose pipes and packers are known: the pattern
+        // permutes addresses inside a block, so only the runs it does not
+        // split are copied straight across. How long those runs are is a
+        // property of the pattern, not of the element size: x bit i is plain
+        // when it alone gives address bit element_log2 + i and appears in no
+        // other address bit. For the ocean's 4-byte map that is 2 bits (16
+        // bytes); for the inland 1-byte surface, 4 (also 16 bytes).
+        if let Some((config, family, log2)) = self.render_xor {
+            let bits = self.alignment.trailing_zeros();
+            let pattern = &crate::xor_patterns::XOR_PATTERNS[console_of(config)][family][log2 as usize];
+            let plain = |i: u32| {
+                let at = (log2 + i) as usize;
+                at < bits as usize
+                    && pattern[..bits as usize].iter().enumerate().all(|(b, &[px, py, pz])| {
+                        let mine = (px >> i) & 1 != 0;
+                        if b == at { mine && px == 1 << i && py == 0 && pz == 0 } else { !mine }
+                    })
+            };
+            let run = 1u32 << (0..16).take_while(|&i| plain(i)).count();
+            let n_ = n;
+            for y in 0..m.height {
+                let mut x = 0;
+                while x < m.width {
+                    let len = if x % run == 0 && x + run <= m.width { run } else { 1 };
+                    let tiled = self.xor_address(config, family, log2, m, x, y, 0) as usize;
+                    copy_run::<DETILE>(src, dst, tiled, y as usize * row_pitch + x as usize * n_, len as usize * n_);
+                    x += len;
+                }
+            }
+            return Ok(());
         }
         let linear = self.desc.swizzle == Swizzle::LINEAR;
         // The row and depth contribute one common base to every column, so
@@ -946,6 +1094,81 @@ mod tests {
             samples: 1,
             swizzle,
         }
+    }
+
+    #[test]
+    fn render_xor_water_matches_both_consoles_with_padded_rows() {
+        // Golden FNV-1a digests of every tiled byte from XCL 85e3826's
+        // independent GFX10 tiler (as in foxhound v0.8.3). Each texel
+        // stores its own linear index.
+        let desc = Desc { dimension: Dimension::Tex2d, width: 256, height: 256,
+            depth: 1, mips: 1, element_bytes: 4, block: 1, samples: 1,
+            swizzle: Swizzle::SW_64KB_R_X };
+        let pitch = 1040;
+        let mut linear = vec![0xfe; 255 * pitch + 1024];
+        for y in 0..256usize {
+            for x in 0..256usize {
+                let at = y * pitch + 4 * x;
+                linear[at..at + 4].copy_from_slice(&((y * 256 + x) as u32).to_le_bytes());
+            }
+        }
+        for (cfg, expected) in [(RenderPipeConfig::Pipes8Packers4, 0xc0e94c4e1b16af25),
+            (RenderPipeConfig::Pipes32Packers8, 0x49527ce701b6e325)] {
+            let mut layout = Layout::new(&desc).unwrap();
+            assert!(!layout.addressable());
+            layout.configure_render_xor(cfg);
+            let mut tiled = vec![0xbc; layout.size as usize];
+            layout.tile(&mut tiled, 0, 0, &linear, pitch, 256 * pitch).unwrap();
+            let digest = tiled.iter().fold(0xcbf29ce484222325u64, |h, &b| {
+                (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+            });
+            assert_eq!(digest, expected);
+            for y in 0..256u32 {
+                for x in 0..256u32 {
+                    let at = layout.offset(0, x, y, 0).unwrap() as usize;
+                    assert_eq!(&tiled[at..at + 4], &(y * 256 + x).to_le_bytes());
+                }
+            }
+            let mut round_trip = vec![0xfe; linear.len()];
+            layout.detile(&tiled, 0, 0, &mut round_trip, pitch, 256 * pitch).unwrap();
+            assert_eq!(round_trip, linear);
+        }
+    }
+
+    /// The inland water's 256x256 R8_UNORM surface: one 64 KiB block of
+    /// 1-byte elements, so the pattern row is the log2 = 0 one and only the
+    /// low X bit pairs neighbours into a contiguous run. Round-trips, and
+    /// every texel lands where the console's tiler puts it: the 4-byte row's
+    /// address equation at the same coordinates must differ, or the two
+    /// element sizes would be addressed alike and one of them wrong.
+    #[test]
+    fn render_xor_r8_surface_round_trips() {
+        let desc = Desc {
+            dimension: Dimension::Tex2d, width: 256, height: 256, depth: 1,
+            mips: 1, element_bytes: 1, block: 1, samples: 1,
+            swizzle: Swizzle::SW_64KB_R_X };
+        let pitch = 272;
+        let mut linear = vec![0xfe; 255 * pitch + 256];
+        for y in 0..256usize {
+            for x in 0..256usize {
+                linear[y * pitch + x] = (y * 256 + x) as u8;
+            }
+        }
+        let mut layout = Layout::new(&desc).unwrap();
+        assert!(!layout.addressable());
+        layout.configure_render_xor(RenderPipeConfig::Pipes8Packers4);
+        assert!(layout.addressable());
+        let mut tiled = vec![0xbc; layout.size as usize];
+        layout.tile(&mut tiled, 0, 0, &linear, pitch, 256 * pitch).unwrap();
+        for y in 0..256u32 {
+            for x in 0..256u32 {
+                let at = layout.offset(0, x, y, 0).unwrap() as usize;
+                assert_eq!(tiled[at], (y * 256 + x) as u8);
+            }
+        }
+        let mut round_trip = vec![0xfe; linear.len()];
+        layout.detile(&tiled, 0, 0, &mut round_trip, pitch, 256 * pitch).unwrap();
+        assert_eq!(round_trip, linear);
     }
 
     #[test]

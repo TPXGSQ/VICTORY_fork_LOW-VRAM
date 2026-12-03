@@ -4414,6 +4414,24 @@ pub(crate) fn walls_trace() -> bool {
 fn read_backs(list: &HostList) {
     // Textures shaders wrote that the title reads on the CPU
     // ([`crate::texback`]).
+    {
+        // Counted, not logged: a list whose read-backs are never handed to
+        // `land` at all looks exactly like one whose copies all failed, from
+        // the landing side, and the two need different fixes.
+        static LISTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        static BACKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = list.deferred().texture_backs.len() as u64;
+        let l = LISTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let b = BACKS.fetch_add(n, std::sync::atomic::Ordering::Relaxed) + n;
+        if l.is_power_of_two() {
+            tracing::warn!(
+                lists = l,
+                texture_backs = b,
+                this_list = n,
+                "read-backs handed back after a list ran (VICTORY_TEXTURE_BACK)"
+            );
+        }
+    }
     for back in &list.deferred().texture_backs {
         crate::texback::land(back);
     }
@@ -7326,15 +7344,62 @@ impl HostList {
     /// A draw or dispatch being prepared writes title texture `resource`
     /// through unordered access: if it is of a kind copied back
     /// ([`crate::texback`]), the list copies it when it closes.
-    pub(crate) fn texture_written(&self, resource: crate::object::This) {
+    pub(crate) fn texture_written(&self, resource: crate::object::This, how: u8) {
+        // The watch is told first and always: it has to know this target is
+        // drawn into before `wanted` is asked about it, and it answers that
+        // question in a run with the watch off as well (`WAYS` is filled
+        // regardless; only page watching is opt-in).
+        crate::readwatch::written(resource, how);
+        // A drawn-into texture is copied back for one kind only: the inland
+        // 256x256 R8 surface, which is the one water surface the title paints
+        // rather than computes (`crate::texback::target_backed`). Every other
+        // kind reaches the copy back through unordered access, as it always
+        // did.
+        //
+        // Copying back render targets by kind instead put the menu in a
+        // stutter before a world was loaded (2026-12-03 21:43): the ocean's
+        // 256x256 R32_FLOAT is a target shape the menu also uses, so every
+        // one of them was copied, mapped and tiled again each frame.
+        if how == crate::readwatch::TARGET && !crate::texback::target_backed(resource) {
+            return;
+        }
         if !crate::texback::wanted(resource) {
             return;
         }
+        static PUSHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let mut deferred = self.deferred();
-        if !deferred.back_wanted.iter().any(|target| target.owner() == resource as usize)
-            && let Some(target) = crate::texback::Target::new(resource)
-        {
-            deferred.back_wanted.push(target);
+        if !deferred.back_wanted.iter().any(|target| target.owner() == resource as usize) {
+            match crate::texback::Target::new(resource) {
+                Some(target) => {
+                    let n = PUSHED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    if n.is_power_of_two() {
+                        tracing::warn!(
+                            n,
+                            kind = ?crate::resource::texture_kind(resource),
+                            how,
+                            "a read-back target was queued for this list (VICTORY_TEXTURE_BACK)"
+                        );
+                    }
+                    deferred.back_wanted.push(target)
+                }
+                None => {
+                    // Counted, not logged each: `Target::new` is where an
+                    // inland water surface is lost without a word. Its two
+                    // reasons are a host copy the title's resource no longer
+                    // has and a console layout this fork cannot address; the
+                    // second is printed once by `title_texture`.
+                    static LOST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                    let n = LOST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    if n.is_power_of_two() {
+                        let kind = crate::resource::texture_kind(resource);
+                        tracing::warn!(
+                            n,
+                            ?kind,
+                            "a texture of a copied-back kind made no read-back target (VICTORY_TEXTURE_BACK)"
+                        );
+                    }
+                }
+            }
         }
     }
 
@@ -7345,8 +7410,20 @@ impl HostList {
         let wanted = std::mem::take(&mut self.deferred().back_wanted);
         for target in wanted {
             self.settle(&target.copy, COPY_SOURCE);
-            if let Some(back) = crate::texback::record(&self.list, target) {
-                self.deferred().texture_backs.push(back);
+            match crate::texback::record(&self.list, target) {
+                Some(back) => self.deferred().texture_backs.push(back),
+                None => {
+                    // `record` refuses a ticket an unmap or a new resource
+                    // invalidated, and gives up when the card has no memory
+                    // for another read-back buffer: both leave the copy
+                    // unmade with no other trace.
+                    static NOT_RECORDED: std::sync::atomic::AtomicU64 =
+                        std::sync::atomic::AtomicU64::new(0);
+                    let n = NOT_RECORDED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    if n.is_power_of_two() {
+                        tracing::warn!(n, "a read-back target could not be recorded (VICTORY_TEXTURE_BACK)");
+                    }
+                }
             }
         }
     }

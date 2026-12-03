@@ -64,14 +64,36 @@
 
 最后一档是正常的：首次进新区域、快速穿越、纹理与着色器流式加载时，进程在 16 GB 里换页，会掉到 1 fps 并持续几秒到几十秒，之后回到上面的区间。别把它当成崩溃或配置错误。
 
-### 三档怎么选
+### 标题自带的 30 帧上限已解除
 
-| 配置 | 场景 → 输出 | 定位 |
+这个标题在 Series X 的图形设置里写死 30 fps：它把那个数字换成帧时间，再换成 `SetFrameIntervalX` 的 33,333 µs，另外还有一个跑在 `QueryPerformanceCounter` 上的限制器和模拟的最小步长。四个点一起改才安全（只改帧钟不改限制器，一帧超过 33.3 ms 就要等下一个 tick，present 锁在 66.7 ms；只改帧率不改模拟步长，菜单会变 2 倍速）。
+
+本分支移植了 [TrustNo1/Darner](https://codefloe.com/TrustNo1/Darner) 的做法（`apps/victory/src/frame_rate.rs`）：三个读点、改前逐段 BLAKE3 校验、任一处不符就一处都不改。默认 `VICTORY_FRAME_INTERVAL_MS=0`，也就是**无上限**：
+
+| 开关 | 含义 |
+|---|---|
+| `VICTORY_FRAME_INTERVAL_MS=0` | 无上限（默认）：帧钟和标题都不再等 33.3 ms |
+| `VICTORY_FRAME_INTERVAL_MS=16` | 双方都按 60 fps 走（笔记本想压温度就设这个） |
+| `VICTORY_TITLE_FPS=off` | 只改我们的帧钟，标题保持 30（对照用） |
+
+实测：菜单/标题画面从被压着的 30 fps 变成 **192–196 fps**，但**世界内帧数几乎不变**（5.0 对 4.9）——世界那 200 ms 一帧是 GPU 的合成与采样，不是节拍。也就是说这条修的是"天花板"，不是"地板"。
+
+### 档位怎么选（名字 = 输出分辨率 + DLSS 档位）
+
+除 `*_NOFG` 基线外，每个档位都内置 **FSR 3 帧生成 2×**。
+
+| 配置 | 输出 / 场景 | 定位 |
 |---|---|---|
-| `PLAY_720P_DLSS.cmd` | 1280×720 → quality → 1080p | 最清晰，帧数最低 |
-| `PLAY_540P_DLSS.cmd` | 960×540 → performance → 1080p | 清晰度与帧数的平衡点，**推荐先用这个** |
-| `PLAY_360P_DLSS_NOFG.cmd` | 640×360 → ultra performance → 1080p | 帧数上限探针，A/B 基线 |
-| `PLAY_360P_DLSS.cmd` | 同上 + FSR 3 帧生成 | 显示帧率最高；代价是输入延迟和快速转视角时的拖影 |
+| `1920x1080_DLSS_质量.cmd` | 1920×1080 / 1280×720 | 最清晰，帧数最低 |
+| `1920x1080_DLSS_性能.cmd` | 1920×1080 / 960×540 | 清晰度与帧数的平衡点，**推荐先用这个** |
+| `1920x1080_DLSS_超级性能.cmd` | 1920×1080 / 640×360 | 显示帧率最高；代价是画面最软、快速转视角有拖影 |
+| `1920x1080_DLSS_超级性能_无帧生成.cmd` | 同上，不带插帧 | 帧数上限探针，A/B 基线 |
+| `2560x1440_DLSS_性能.cmd` | 2560×1440 / 1280×720 | Series X 输出突破；4 GB 卡实测 3.7 fps，只作验证 |
+| `2560x1440_DLSS_超级性能.cmd` | 2560×1440 / 853×480 | 同上，实测 3.9 fps：瓶颈是 1440p 输出本身 |
+
+两个非 DLSS 的旧路径保留着（`1920x1080_无DLSS_自带放大.cmd` 与 `..._720P.cmd`）：走标题自己的时态放大器，**没有帧生成**（FSR 3 插帧要求 DLSS 负责放大）。
+
+1440p 两档在 4 GB 卡上不可玩，原生 1440p（不开 DLSS）会直接 `GPU device removed (0x887A0005)`；想玩 1440p 需要更大显存的卡。
 
 插帧只提升**显示**流畅度，不降低单帧渲染成本：标题栏的 `ms/frame` 不会变，第一个数（真实渲染帧率）甚至会因为插帧占用 GPU 而下降。
 
@@ -87,7 +109,7 @@
 |---|---|
 | 你的游戏副本（`game_scarlett_master.exe` 之类） | 游戏目录 |
 | 本项目的 `victory.exe`（自己编译，或下 [Release](https://github.com/TPXGSQ/VICTORY_fork_LOW-VRAM/releases/latest) 里的产物） | 游戏目录 |
-| `bindings.ini`、`play-author.ps1`、`PLAY_*.cmd` | 游戏目录（把 `launchers\` 里的东西摊进去） |
+| `bindings.ini`、`play-author.ps1`、`1920x1080_DLSS_*.cmd` | 游戏目录（把 `launchers\` 里的东西摊进去） |
 | **Streamline** 的 DLL（`sl.interposer.dll` 等） | 游戏目录 `nvidia-sdk\Streamline\bin\x64\`，或设 `VICTORY_STREAMLINE_DIR` |
 | **FidelityFX** 的 `amd_fidelityfx_loader_dx12.dll`、`amd_fidelityfx_framegeneration_dx12.dll` | 游戏目录 `fidelityfx\`（只有帧生成需要） |
 
@@ -99,10 +121,10 @@
     victory.exe
     bindings.ini
     play-author.ps1
-    PLAY_360P_DLSS.cmd
-    PLAY_540P_DLSS.cmd
-    PLAY_720P_DLSS.cmd
-    PLAY_360P_DLSS_NOFG.cmd
+    1920x1080_DLSS_质量.cmd
+    1920x1080_DLSS_性能.cmd
+    1920x1080_DLSS_超级性能.cmd
+    1920x1080_DLSS_超级性能_无帧生成.cmd
     fidelityfx\*.dll
     nvidia-sdk\Streamline\bin\x64\*.dll
 ```
@@ -120,7 +142,9 @@ $env:VICTORY_HOST_WAVE = "32"
 
 ### 3. 设好 DLSS 预设（见本文最上面那条），双击一个启动脚本
 
-不知道选哪个就从 `PLAY_540P_DLSS.cmd` 开始。脚本会先打印摘要，其中一行是 `resolution: output 1920x1080, scene 960x540 (x0.5)`。
+不知道选哪个就从 `1920x1080_DLSS_性能.cmd` 开始。脚本会先打印摘要，其中一行是 `resolution: output 1920x1080, scene 960x540 (x0.5)`，以及 `frame gen: fsr3 2x`。
+
+窗口出现后**先点一下游戏画面**（键盘只在游戏窗口位于前台时才被读取），然后每 1–2 秒按一次 Enter 或 Space，连按约十次、约 75 秒才进世界：菜单在淡入时会吞键，按一两次会停在菜单上，看起来像"没反应"。
 
 ---
 
@@ -160,7 +184,7 @@ FSR 3 frame generation: our swap chain is FidelityFX's frame interpolation swap 
 
 小键盘的两种用法正好并存：**NumLock 关**时 8/2/4/6 发出的就是方向键，所以同一组键也能转视角；**NumLock 开**时它们才是独立数字键 0x68/0x62/0x64/0x66，对应十字键。
 
-`LookSpeed = 0.6`（0 关闭、1 等于推满摇杆）。转视角太慢调 0.8，太快调 0.45。
+`LookSpeed = 1`（0 关闭、1 等于推满摇杆；默认推满）。想放慢转视角就往下调，例如 0.6 或 0.45。
 
 ---
 

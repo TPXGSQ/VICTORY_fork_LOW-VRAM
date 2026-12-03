@@ -55,8 +55,8 @@ DLSS per frame: 1.00 by DLSS, 0.00 failed per frame
 
 | 比例 | 场景尺寸 | DLSS 预设名 | 本项目脚本 |
 |---|---|---|---|
-| 1/3 ≈ 0.3333 | 640×360 | ultra performance | `PLAY_360P_DLSS.cmd` |
-| 0.5 | 960×540 | performance | `PLAY_540P_DLSS.cmd` |
-| 2/3 ≈ 0.6667 | 1280×720 | quality | `PLAY_720P_DLSS.cmd` |
+| 1/3 ≈ 0.3333 | 640×360 | ultra performance | `1920x1080_DLSS_超级性能.cmd` |
+| 0.5 | 960×540 | performance | `1920x1080_DLSS_性能.cmd` |
+| 2/3 ≈ 0.6667 | 1280×720 | quality | `1920x1080_DLSS_质量.cmd` |
 
 **不要**写 0.45、0.58 之类的中间值：0.58 对应 1114×626，不是 8 的倍数；中间比例 NGX 每次评估都返回 `0xBAD00005`，画面直接黑。`balanced` 这个名字在本机就是这样不可用的。

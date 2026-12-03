@@ -50,7 +50,10 @@ const ALWAYS: &[(&str, &str)] = &[
     ("VICTORY_FILL_TITLE", "1"),
     ("VICTORY_FSR_FRAMEGEN", "0"),
     ("VICTORY_FRAMEGEN_X", "2"),
-    ("VICTORY_FRAME_INTERVAL_MS", "16"),
+    // No frame interval default: it used to sit here at 16 ms with nothing
+    // reading it. Now `frame_rate` and `victory-gpu`'s clock both follow
+    // VICTORY_FRAME_INTERVAL_MS, so it is set where it is wanted (the
+    // launchers) rather than for every run.
     ("VICTORY_WIDE_THREADS", "4"),
     ("VICTORY_DLSS", "1"),
     ("VICTORY_DLSS_MODE", "balanced"),

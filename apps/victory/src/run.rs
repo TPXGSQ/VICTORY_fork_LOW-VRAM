@@ -4,6 +4,16 @@ use anyhow::{Context, Result};
 
 use crate::{Console, Unimplemented};
 
+/// A sibling of the image cache folder, for a differently patched image: the
+/// image's own patched copy is cached under its original build's hash, so
+/// every variant needs a folder of its own or it would map the previous one.
+fn image_folder_with(images: &Path, suffix: &str) -> Result<std::path::PathBuf> {
+    let name = images.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let dir = images.with_file_name(format!("{name}-{suffix}"));
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    Ok(dir)
+}
+
 #[cfg(any(windows, test))]
 const SKIP_CPU_CHECK_ENV: &str = "VICTORY_SKIP_CPU_CHECK";
 
@@ -81,7 +91,38 @@ pub fn run(
         None => println!("build          unknown ({hash})"),
     }
 
-    let images = if let Some(mode) = upscaler {
+    // A 1440p output instead of the Series X's 4K one (`native_1440p`):
+    // the patched image goes to a folder of its own, beside the stock one.
+    // `VICTORY_NATIVE_1440P=1` draws the scene at 2560x1440 and shows it
+    // there; `VICTORY_RENDER_1080P=1` draws at 1920x1080 and shows 1440p.
+    // Both need the Series X profile: Series S fixes its output at 1920x1080.
+    let render_1080p = std::env::var("VICTORY_RENDER_1080P").as_deref() == Ok("1");
+    let native_1440p = render_1080p || std::env::var("VICTORY_NATIVE_1440P").as_deref() == Ok("1");
+    let images = if native_1440p {
+        anyhow::ensure!(
+            matches!(console, Console::SeriesX),
+            "a 1440p output needs the Series X profile (--console series-x, or -SeriesX in the launcher)"
+        );
+        if upscaler.is_some() && render_1080p {
+            println!("display        VICTORY_RENDER_1080P is left out: VICTORY_DLSS_MODE sets the scene's size");
+        }
+        let (w, h) = crate::native_1440p::prepare(&mut prepared, render_1080p && upscaler.is_none())?;
+        let (width, height) = (crate::native_1440p::WIDTH, crate::native_1440p::HEIGHT);
+        match upscaler.map(|mode| (mode, crate::native_1440p::prepare_upscaler(&mut prepared, mode))) {
+            Some((mode, Ok(()))) => {
+                let [rw, rh] = mode.render_size([width, height]);
+                println!("display        {width}x{height} SDR, scene {rw}x{rh} through the title's FidelityFX path ({})", mode.name());
+                cfg.cache_subdir(&format!("images/native-{width}x{height}-upscaler-{}-sdr", mode.name()))?
+            }
+            other => {
+                if let Some((_, Err(e))) = other {
+                    println!("upscaling      the title's FidelityFX path was not patched in: {e:#}");
+                }
+                println!("display        {width}x{height} SDR, scene {w}x{h}");
+                cfg.cache_subdir(&format!("images/{}-{width}x{height}-sdr", if render_1080p { "1080p-to" } else { "native" }))?
+            }
+        }
+    } else if let Some(mode) = upscaler {
         match crate::native_1440p::prepare_upscaler(&mut prepared, mode) {
             Ok(()) => {
                 println!("display        the title's output, scene at {} of it through its FidelityFX path ({})", mode.scale(), mode.name());
@@ -94,6 +135,58 @@ pub fn run(
         }
     } else {
         cfg.cache_subdir("images")?
+    };
+    // Room for a full-size scene on Series X (`heap_budget`): the title's
+    // render-target heap and its scene pool made bigger, each in a folder of
+    // its own beside the others. Series S sizes its own budgets and is left
+    // alone.
+    let series_x = matches!(console, Console::SeriesX);
+    let images = match crate::heap_budget::rt_heap_asked().filter(|_| series_x) {
+        Some(bytes) => match crate::heap_budget::prepare_rt_heap(&mut prepared, bytes) {
+            Ok(()) => {
+                println!("memory         render-target heap {} MB (stock 2199 MB)", bytes >> 20);
+                image_folder_with(&images, &format!("rtheap{}", bytes >> 20))?
+            }
+            Err(e) => {
+                println!("memory         the render-target heap was not made bigger: {e:#}");
+                images
+            }
+        },
+        None => images,
+    };
+    let images = match crate::heap_budget::scene_pool_asked().filter(|_| series_x) {
+        Some(units) => match crate::heap_budget::prepare_scene_pool(&mut prepared, units) {
+            Ok(array) => {
+                println!("memory         scene pool {} MB (stock 710 MB), its array of units in a new section at +{array:#x}", units / 16);
+                image_folder_with(&images, &format!("scenepool{}", units / 16))?
+            }
+            Err(e) => {
+                println!("memory         the scene pool was not made bigger: {e:#}");
+                images
+            }
+        },
+        None => images,
+    };
+    // The title's own 30 fps, lifted (`frame_rate`): its frame time, the
+    // interval it asks the device for, its second limiter and the
+    // simulation's shortest step all follow the rate asked for, in a folder
+    // of its own beside the others. Our clock follows the same interval
+    // (`victory-gpu`); with only one of the two changed, a frame that
+    // overruns a tick waits for the next one.
+    let images = match crate::frame_rate::rate_asked() {
+        Some(rate) => match crate::frame_rate::prepare(&mut prepared, rate) {
+            Ok(()) => {
+                let shown = if rate == 0 { "no limit".to_owned() } else { rate.to_string() };
+                println!("frame rate     the title's rate {shown} (3 reads patched)");
+                image_folder_with(&images, &format!("rate{rate}"))?
+            }
+            Err(e) => {
+                println!("frame rate     the title's rate was not changed: {e:#}");
+                victory_gpu::frame::decline_coupled_interval();
+                images
+            }
+        },
+        None => images,
     };
     let shaders = cfg.cache_subdir("shaders")?;
     victory_hle::modules::d3d12x::use_shader_cache(shaders.clone());

@@ -21,7 +21,7 @@
 | Streamline 定位（可移植） | 依次找 `$env:STREAMLINE_DIR` → `.\nvidia-sdk\Streamline\bin\x64` → `..\nvidia-sdk\...` → `C:\Program Files\NVIDIA Corporation\Streamline\bin\x64`，找到 `sl.interposer.dll` 就用 |
 | FSR 帧生成倍数 | `VICTORY_FSR_FRAMEGEN=1` 且 `VICTORY_FRAMEGEN_X=0` 时把 X 提到 `2`（见下节） |
 
-## 2. FSR 3 帧生成接线（`launchers/PLAY_360P_DLSS.cmd`）
+## 2. FSR 3 帧生成接线（`launchers/1920x1080_DLSS_*.cmd`）
 
 3050 是 Ampere，**没有** DLSS Frame Generation 需要的光流硬件：`VICTORY_FRAMEGEN=1` 在这张卡上只写一条 warning。项目自带的替代路径是 AMD FSR 3 帧插值：
 
@@ -79,7 +79,7 @@ DpadUp = 0x68        DpadDown = 0x62       DpadLeft = 0x64      DpadRight = 0x66
 LS = Shift
 A = Space, Enter
 X = E
-LookSpeed = 0.6
+LookSpeed = 1
 ```
 
 `X` 从 `Space` 让到 `E`：跳跃占 `Space` 之后，`X` 再留着 `Space` 会让一次按键同时触发 A 和 X。
@@ -100,6 +100,20 @@ LookSpeed = 0.6
 - `docs/README-UPSTREAM-3050FORK.md`：上游 README 原文，保留致谢与构建说明。
 
 ---
+
+## 9. 30 帧上限解除（`apps/victory/src/frame_rate.rs`、`crates/victory-gpu/src/frame.rs`）
+
+移植自 TrustNo1/Darner 的 `crates/darner-loader/src/frame_rate.rs`，改成"改镜像字节"（和 `heap_budget` 同路），映射前完成，不需要 `VirtualProtect`。
+
+| 站点（RVA） | 长度 | 替换 |
+|---|---|---|
+| `+0x1e0fc62` | 56 B | `mov eax,[rdi+210h]` → `mov eax,rate; nop` |
+| `+0x224359a` | 58 B | `mov eax,[rsi+210h]` → `mov eax,rate; nop` |
+| `+0x2241fdb` | 25 B | `cmp dword [rax+210h],0` → `mov eax,rate; jmp+13` |
+
+三处都要先对上 BLAKE3 才写，任一处不符则全部不改，并让 `victory-gpu` 的帧钟继续用标题的 interval（`decline_coupled_interval`）。
+
+开关：`VICTORY_FRAME_INTERVAL_MS` / `_US`（0 = 无上限，16 = 60 fps）、`VICTORY_TITLE_FPS`（`off` = 不动标题）。实测菜单 30 → 192–196 fps，世界内不变（5.0 对 4.9），因为瓶颈是 GPU 不是节拍。
 
 ## 没做成 / 别再试的方向
 

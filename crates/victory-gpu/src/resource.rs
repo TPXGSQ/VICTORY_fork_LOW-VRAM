@@ -3033,6 +3033,7 @@ impl Drop for Resource {
         if self.desc.dimension != BUFFER {
             let address = std::ptr::from_ref::<Resource>(self) as usize;
             crate::texback::released(address);
+            crate::readwatch::released(address);
             textures().remove(&address);
             if !fills(&self.desc) {
                 let mut targets = TARGETS_AT.lock().unwrap_or_else(|e| e.into_inner());
@@ -3278,9 +3279,55 @@ pub(crate) fn texture_kind(this: This) -> Option<(u64, u32, u32)> {
         .then_some((r.desc.width, r.desc.height, r.desc.format))
 }
 
+/// Width, height and format of any 2D resource `this`, buffers included
+/// (as `(bytes, 1, 0)`): what [`crate::readwatch`] registers, which asks
+/// about every resource the card writes rather than only the kinds copied
+/// back.
+#[cfg(windows)]
+pub(crate) fn kind_any(this: This) -> Option<(u64, u32, u32)> {
+    if this.is_null() {
+        return None;
+    }
+    let r = resource(this);
+    if r.desc.dimension == BUFFER {
+        return Some((r.desc.width, 1, 0));
+    }
+    Some((r.desc.width, r.desc.height, r.desc.format))
+}
+
+/// Where any resource `this` lies in title memory and how many bytes it
+/// takes, buffers included: what [`crate::readwatch`] watches, which asks
+/// about every resource the card writes. A buffer's bytes are its own; a
+/// texture's are its console layout, and one whose layout is unknown is
+/// given its desc's `width` (a byte count for a buffer).
+#[cfg(windows)]
+pub(crate) fn title_texture_any(this: This) -> Option<(usize, usize)> {
+    if this.is_null() {
+        return None;
+    }
+    let r = resource(this);
+    let at = r.data() as usize;
+    if r.desc.dimension == BUFFER {
+        let size = usize::try_from(r.desc.width).ok()?;
+        return (at != 0 && size != 0).then_some((at, size));
+    }
+    // A texture: its console layout when this fork can address it, else the
+    // allocation its footprint says it takes, so the watch still sees the
+    // pages the title reads either way.
+    if let Some((_, at, size)) = title_texture(this) {
+        return Some((at, size));
+    }
+    let bytes = usize::try_from(footprint(&r.desc)?.size).ok()?;
+    (at != 0 && bytes != 0).then_some((at, bytes))
+}
+
 /// Texture `this`'s console layout (one plane), where it lies in title
 /// memory and the bytes that layout takes, for `crate::texback`; `None` for
-/// a buffer or a texture with planes.
+/// a buffer or a texture with planes. An `R32_FLOAT` texture at a 64 KiB
+/// boundary in `SW_64KB_R_X` (the ocean's height map, which the title's CPU
+/// physics reads) is addressed with the console's pipes and packers
+/// ([`victory_formats::texture::Layout::configure_render_xor`]); without
+/// that its tiling is `Unsupported` and the read-back never lands.
 #[cfg(windows)]
 pub(crate) fn title_texture(this: This) -> Option<(victory_formats::texture::Layout, usize, usize)> {
     if this.is_null() {
@@ -3294,7 +3341,46 @@ pub(crate) fn title_texture(this: This) -> Option<(victory_formats::texture::Lay
     let [plane] = &t.planes[..] else {
         return None;
     };
-    Some((plane.layout.clone(), r.data() as usize, t.size as usize))
+    let mut layout = plane.layout.clone();
+    let at = r.data() as usize;
+    // The water the title's CPU reads sits in `SW_64KB_R_X`: the ocean's
+    // 256x256 R32_FLOAT height map (4-byte elements, 2x2 blocks) and, when
+    // inland water is copied back, its 256x256 R8_UNORM surface (1-byte
+    // elements, one block). Both need the console's pipes and packers
+    // ([`Layout::configure_render_xor`]); without them tiling is
+    // `Unsupported` and the read-back never lands.
+    //
+    // The layout refuses every shape it cannot address, and the callers of
+    // this function are `crate::texback` alone (which asks only for kinds in
+    // `VICTORY_TEXTURE_BACK` first), so naming the console here reaches no
+    // other texture's copy path.
+    if at.is_multiple_of(plane.layout.alignment as usize) {
+        use victory_formats::texture::RenderPipeConfig;
+        let pipes = match crate::console::current() {
+            crate::console::Console::SeriesS => RenderPipeConfig::Pipes8Packers4,
+            crate::console::Console::SeriesX => RenderPipeConfig::Pipes32Packers8,
+        };
+        layout.configure_render_xor(pipes);
+    }
+    if !layout.addressable() {
+        // As upstream does (foxhound PR #71): a plane whose console address
+        // equation this fork does not have cannot be produced by recording
+        // and waiting for a GPU copy, so nothing is recorded -- no read-back
+        // buffer, no copy, no fence wait. Without this the copy runs and is
+        // thrown away at tiling, which costs the frame its time twice.
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            tracing::warn!(
+                width = r.desc.width,
+                height = r.desc.height,
+                format = r.desc.format,
+                swizzle = layout.desc.swizzle.0,
+                "water readback skipped before the GPU copy: no console layout for it (VICTORY_TEXTURE_BACK)"
+            )
+        });
+        return None;
+    }
+    Some((layout, at, t.size as usize))
 }
 
 /// The bytes of title memory a texture with the resource description

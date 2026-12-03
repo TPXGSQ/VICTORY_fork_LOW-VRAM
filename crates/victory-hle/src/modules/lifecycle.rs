@@ -257,30 +257,55 @@ pub(super) fn enabled(name: &str) -> bool {
     std::env::var_os(name).is_some_and(|v| v == "1")
 }
 
-/// Activates the en-US keyboard layout on focus (`VICTORY_IME_ENGLISH=1`), so
-/// the title's text entry does not come out in Chinese from a Chinese IME.
-fn english_input() {
+/// Keeps a Chinese IME from taking the title's keyboard
+/// (`VICTORY_IME_ENGLISH=1`), on focus and again on each activation.
+///
+/// What used to be here activated an en-US *keyboard layout*, which needs one
+/// installed: this machine has only `zh-Hans-CN` (`Get-WinUserLanguageList`),
+/// so `GetKeyboardLayoutList` never held `0x04090409` and every run logged
+/// "en-US keyboard layout unavailable" and left the IME in charge. The keys
+/// the title asks for then arrive as pinyin, and the IME's own window eats the
+/// ones it wants (the game appears to swallow them).
+///
+/// Two things are done instead, neither of which needs another language
+/// installed, and neither of which changes the user's settings outside this
+/// process:
+///
+/// - The window's IME context is dissociated (`ImmAssociateContext(hwnd,
+///   null)`): Windows then delivers every key as a plain `WM_KEYDOWN`,
+///   whatever IME the user has selected system-wide.
+/// - `ImmDisableIME(0)` for this process's threads, so a context is not put
+///   back behind our back when the title makes its own window or focus moves.
+///
+/// `VICTORY_IME_ENGLISH=0` leaves the IME alone (to type Chinese in a text
+/// field, if the title ever has one).
+fn english_input(hwnd: HWND) {
+    use windows_sys::Win32::UI::Input::Ime::{ImmAssociateContext, ImmDisableIME};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse as kb;
-    if !enabled("VICTORY_IME_ENGLISH") {
+    if !enabled("VICTORY_IME_ENGLISH") || hwnd.is_null() {
         return;
     }
-    // SAFETY: enumerate loaded layouts; activate only on the window's thread.
+    // SAFETY: a window this process owns, on the thread that owns it.
     unsafe {
+        ImmDisableIME(0);
+        // Nothing is kept: the context Windows gave the window is dropped for
+        // the process's life, which is what a game's text field wants here.
+        ImmAssociateContext(hwnd, std::ptr::null_mut());
+        // The layout is turned off too where one is installed, so the title's
+        // own layout queries answer English: it reads the layout to decide
+        // which keys mean what, and `zh-CN` makes it look for a dead key.
         static ENGLISH: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
         let layout = *ENGLISH.get_or_init(|| {
-            let mut layouts =
-                vec![std::ptr::null_mut(); kb::GetKeyboardLayoutList(0, std::ptr::null_mut()).max(0) as usize];
-            let count =
-                kb::GetKeyboardLayoutList(layouts.len() as i32, layouts.as_mut_ptr()).max(0) as usize;
-            let found = layouts
+            let count = kb::GetKeyboardLayoutList(0, std::ptr::null_mut()).max(0) as usize;
+            let mut layouts = vec![std::ptr::null_mut(); count];
+            let got = kb::GetKeyboardLayoutList(layouts.len() as i32, layouts.as_mut_ptr()).max(0) as usize;
+            // The low word of an HKL is the language id: 0x0409 is en-US.
+            layouts
                 .iter()
-                .take(count)
-                .find(|&&h| h as usize & 0xffff_ffff == 0x0409_0409)
-                .copied();
-            if found.is_none() {
-                tracing::warn!("en-US keyboard layout unavailable; keeping current input language");
-            }
-            found.unwrap_or(std::ptr::null_mut()) as usize
+                .take(got)
+                .find(|&&h| (h as usize as u32) & 0xffff == 0x0409)
+                .copied()
+                .unwrap_or(std::ptr::null_mut()) as usize
         });
         if layout != 0 {
             kb::ActivateKeyboardLayout(layout as kb::HKL, 0);
@@ -293,6 +318,10 @@ fn hook(hwnd: HWND) {
     if hwnd.is_null() {
         return;
     }
+    // Before the window is shown, not on its first focus: the title reads the
+    // keyboard from its own thread as soon as it runs, and a key that arrives
+    // before the IME is taken off the window has already become pinyin.
+    english_input(hwnd);
     // SAFETY: a window this thread just created. The title's procedure is
     // stored before ours can run.
     unsafe {
@@ -335,8 +364,12 @@ extern "system" fn window_proc(
         };
         return 1;
     }
-    if message == wm::WM_SETFOCUS {
-        english_input();
+    // The IME is kept off the window from its first focus on, and again at
+    // every activation: an IME that regains its context (the user switching
+    // input language, a shell window taking and returning focus) would
+    // otherwise start eating the title's keys mid-session.
+    if message == wm::WM_SETFOCUS || message == wm::WM_ACTIVATEAPP {
+        english_input(hwnd);
     }
     if message == wm::WM_ENTERSIZEMOVE {
         MOUSE_DRAGGING.store(true, Ordering::Relaxed);

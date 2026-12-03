@@ -1,6 +1,7 @@
 @echo off
+chcp 936 >nul 2>&1
 setlocal
-title VICTORY_fork_LOW VRAM - 640x360 scene, DLSS ultra performance, FSR 3 frame generation
+title VICTORY_fork_LOW VRAM - 1920x1080 输出, DLSS 超级性能档 (360p 场景), FSR 3 帧生成
 cd /d "%~dp0"
 
 rem ==========================================================================
@@ -47,7 +48,7 @@ if not defined VICTORY_DATA_DIR  set "VICTORY_DATA_DIR=%~dp0VIctoryData\fork\dat
 if not exist "%~dp0VIctoryData\fork\logs"  mkdir "%~dp0VIctoryData\fork\logs" 2>nul
 if not exist "%VICTORY_CACHE_DIR%"          mkdir "%VICTORY_CACHE_DIR%"         2>nul
 if not exist "%VICTORY_DATA_DIR%"           mkdir "%VICTORY_DATA_DIR%"          2>nul
-set "LOGFILE=%~dp0VIctoryData\fork\logs\last-console-dlss360-fg.txt"
+set "LOGFILE=%~dp0VIctoryData\fork\logs\last-1920x1080-dlss-ultra.txt"
 
 rem Scene: 1/3 = 640x360 inside 1920x1080, DLSS's ultra performance preset.
 rem NGX takes exactly one third (or 0.5..1.0); anything else is 0xBAD00005.
@@ -69,7 +70,7 @@ rem and FSR 3 shows 2 for any of 2..6.
 set "VICTORY_EXP_FRAMEGEN_X=2"
 
 echo ==========================================================================
-echo  VICTORY_fork_LOW VRAM : 640x360 -^> DLSS ultra performance -^> 1080p
+echo  VICTORY_fork_LOW VRAM : 1920x1080 输出 -^> DLSS 超级性能档 (640x360 场景) -^> FSR 3 2x
 echo ==========================================================================
 echo  BEFORE YOU PLAY: NVIDIA Control Panel (or NVIDIA App)
 echo    -^> Manage 3D settings -^> Program Settings -^> victory.exe
@@ -82,7 +83,7 @@ echo  every mode for a 1920x1080 render while the scene is 640x360, each
 echo  evaluation fails with 0xBAD00005 and the picture goes black.
 echo ==========================================================================
 echo  exe     : %GAME_EXE%
-echo  render  : 640x360 scene -> DLSS ultra performance -> 1920x1080 output
+echo  render  : 640x360 场景 -^> DLSS 超级性能 -^> 1920x1080 输出
 echo  frame   : FSR 3 frame generation 2x (VICTORY_FSR_FRAMEGEN=1, X=2)
 echo  window  : bordered window, caption carries the frame meter;
 echo            set VICTORY_BORDERLESS=1 for a 1:1 1920x1080 frame
@@ -100,6 +101,10 @@ echo  falls back to FidelityFX, where frame generation stays off.
 echo  Do NOT click or drag inside this window (QuickEdit suspends the game).
 echo ==========================================================================
 echo.
+
+rem The title's own 30 fps is lifted (apps/victory/src/frame_rate.rs):
+rem play-author.ps1 asks for VICTORY_FRAME_INTERVAL_MS=0 (no cap), so the
+rem title is told "no limit" too and its 33.3 ms pacing is gone.
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0play-author.ps1" -Exe "%GAME_EXE%" -RenderScale 0.3333 -Log "%LOGFILE%"
 

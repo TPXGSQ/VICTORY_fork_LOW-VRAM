@@ -134,9 +134,11 @@ $settings = @{
     # on the measured PC, but we have neither Streamline nor an RTX 40.
     VICTORY_DLSS = '0'; VICTORY_DLSS_MODE = 'quality'; VICTORY_STREAMLINE_PRESENT = '0'
     VICTORY_OWN_UPSCALER = '1'; VICTORY_FSR_FRAMEGEN = '0'; VICTORY_FRAMEGEN_X = '0'
-    # defaults.rs asks for 16 ms (60 fps) submissions. The layer can only
-    # prepare ~30 fps on this CPU, so 16 ms doubles its submitting thread's
-    # work; 0 leaves the title's own 30 fps pacing alone.
+    # FRAME RATE: this is the coupled switch. victory-gpu's frame clock ticks
+    # at this interval, and apps\victory\src\frame_rate.rs patches the title's
+    # own 30 fps (three byte-verified reads) to the matching rate. 0 means
+    # "no limit" for both, so the title's flat 33.3 ms pacing is gone.
+    # 16 = 60 fps, 8.333 = 120, if you want a cap.
     VICTORY_FRAME_INTERVAL_MS = '0'
     VICTORY_HELPER_PRIORITY = '0'
     # The pipeline book must stay on: `warm --used` needs it, and without it

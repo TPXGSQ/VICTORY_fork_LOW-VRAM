@@ -5,6 +5,10 @@
 
 mod census;
 mod defaults;
+#[cfg(windows)]
+mod frame_rate;
+#[cfg(windows)]
+mod heap_budget;
 mod inspect;
 #[cfg(windows)]
 mod native_1440p;

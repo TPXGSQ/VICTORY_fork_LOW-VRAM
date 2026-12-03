@@ -1733,6 +1733,22 @@ impl State {
         }
         const RENDER_TARGET: u32 = 0x4;
         for &t in &self.targets {
+            // A draw into a texture the title's CPU reads: copied back when
+            // the list closes, as with unordered access. The inland water's
+            // surface around the player is one (256x256 R8_UNORM), which is
+            // why this is here and not only at unordered access.
+            //
+            // Only kinds listed in `VICTORY_TEXTURE_BACK`, and off with
+            // `VICTORY_TEXTURE_BACK_TARGETS=0`: a render target is drawn
+            // into for the screen's sake, and copying every one of them back
+            // each frame costs the frame rate and hands the title stale
+            // texels where the host had newer ones.
+            // Always told, not only when the copy back is asked for here:
+            // this is what records that the target is *drawn into*, which is
+            // how the inland water surface is told from compute-written
+            // textures of the same shape (`crate::texback::wanted`). One map
+            // lookup and a byte per binding.
+            list.texture_written(t as This, crate::readwatch::TARGET);
             crate::list::ensure_state(list, t as This, RENDER_TARGET);
         }
         if self.depth != 0 {
@@ -5367,7 +5383,7 @@ fn readable(list: &HostList, kind: ResourceType, view: &View) {
             #[cfg(feature = "diagnostics")]
             crate::capture::note_target(*resource as This);
             // Some compute-written textures are also read by the title CPU.
-            list.texture_written(*resource as This);
+            list.texture_written(*resource as This, crate::readwatch::UAV);
             // Unordered access to a depth texture is its colour twin's.
             if !list.twin_use(*resource as This, true, true) {
                 crate::list::ensure_state(list, *resource as This, UNORDERED_ACCESS);

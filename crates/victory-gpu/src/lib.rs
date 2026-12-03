@@ -108,6 +108,8 @@ mod watch;
 #[cfg(windows)]
 mod texback;
 #[cfg(windows)]
+mod readwatch;
+#[cfg(windows)]
 mod cost;
 #[cfg(windows)]
 mod profsample;
